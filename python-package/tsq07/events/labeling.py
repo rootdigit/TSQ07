@@ -1,0 +1,250 @@
+# coding: utf-8
+"""Triple-barrier labeling with spread-aware barriers, plus test data generation."""
+
+from typing import Dict, Optional, Union
+
+import numpy as np
+
+OUTCOME_TP = 1
+OUTCOME_TIMEOUT = 0
+OUTCOME_SL = -1
+
+
+def wilder_atr(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: int = 14) -> np.ndarray:
+    """Wilder-smoothed Average True Range. First ``period`` values are NaN."""
+    high = np.asarray(high, dtype=np.float64)
+    low = np.asarray(low, dtype=np.float64)
+    close = np.asarray(close, dtype=np.float64)
+    n = len(close)
+    tr = np.empty(n)
+    tr[0] = high[0] - low[0]
+    prev_close = close[:-1]
+    tr[1:] = np.maximum.reduce([high[1:] - low[1:], np.abs(high[1:] - prev_close), np.abs(low[1:] - prev_close)])
+    atr = np.full(n, np.nan)
+    if n <= period:
+        return atr
+    atr[period] = tr[1 : period + 1].mean()
+    for t in range(period + 1, n):
+        atr[t] = (atr[t - 1] * (period - 1) + tr[t]) / period
+    return atr
+
+
+def triple_barrier_labels(
+    high: np.ndarray,
+    low: np.ndarray,
+    close: np.ndarray,
+    trigger_idx: np.ndarray,
+    atr: np.ndarray,
+    side: Union[int, np.ndarray] = 1,
+    tp_mult: float = 1.5,
+    sl_mult: float = 1.0,
+    max_hold: int = 12,
+    spread: Union[float, np.ndarray] = 0.0,
+) -> Dict[str, np.ndarray]:
+    """Label event triggers with the triple-barrier method.
+
+    Entry is at the trigger bar's close, adjusted for spread (buy at ask,
+    sell at bid); exits are evaluated on the far side of the spread. Within
+    a candle the STOP is checked before the TARGET (conservative rule).
+    Timeouts are labeled by the SIGN of the net return at expiry, so an event
+    that expires with a positive net return is not recorded as a loss.
+
+    ``spread`` may be a scalar or a per-trigger array (e.g. the recorded bar
+    spread at each trigger, in price units) aligned with ``trigger_idx``.
+
+    Returns a dict of aligned arrays over the VALID triggers:
+    ``trigger`` (bar index), ``label`` (1/0), ``outcome`` (1 TP, -1 SL,
+    0 timeout), ``exit`` (bar index), ``realized_r`` (signed R-multiple,
+    risk unit = ``sl_mult * atr``), ``valid_mask`` (mask into the original
+    ``trigger_idx``).
+    """
+    high = np.asarray(high, dtype=np.float64)
+    low = np.asarray(low, dtype=np.float64)
+    close = np.asarray(close, dtype=np.float64)
+    atr = np.asarray(atr, dtype=np.float64)
+    trigger_idx = np.asarray(trigger_idx, dtype=np.int64)
+    n = len(close)
+    sides = np.full(len(trigger_idx), side, dtype=np.int64) if np.isscalar(side) else np.asarray(side, dtype=np.int64)
+    spreads = (
+        np.full(len(trigger_idx), float(spread), dtype=np.float64)
+        if np.isscalar(spread)
+        else np.asarray(spread, dtype=np.float64)
+    )
+    if len(spreads) != len(trigger_idx):
+        raise ValueError(f"spread array length {len(spreads)} != number of triggers {len(trigger_idx)}")
+
+    valid = (trigger_idx + max_hold < n) & np.isfinite(atr[np.clip(trigger_idx, 0, n - 1)]) & (atr[np.clip(trigger_idx, 0, n - 1)] > 0)
+    t_idx = trigger_idx[valid]
+    t_sides = sides[valid]
+    t_spreads = spreads[valid]
+
+    m = len(t_idx)
+    label = np.zeros(m, dtype=np.int64)
+    outcome = np.zeros(m, dtype=np.int64)
+    exit_idx = np.zeros(m, dtype=np.int64)
+    realized_r = np.zeros(m, dtype=np.float64)
+
+    for i in range(m):
+        t = t_idx[i]
+        s = t_sides[i]
+        a = atr[t]
+        half = t_spreads[i] / 2.0
+        risk = sl_mult * a
+        if s >= 0:  # long: enter at ask, exit at bid
+            entry = close[t] + half
+            tp_price = entry + tp_mult * a
+            sl_price = entry - risk
+        else:  # short: enter at bid, exit at ask
+            entry = close[t] - half
+            tp_price = entry - tp_mult * a
+            sl_price = entry + risk
+
+        hit = False
+        for k in range(t + 1, t + max_hold + 1):
+            if s >= 0:
+                exit_low = low[k] - half
+                exit_high = high[k] - half
+                sl_hit = exit_low <= sl_price
+                tp_hit = exit_high >= tp_price
+            else:
+                exit_low = low[k] + half
+                exit_high = high[k] + half
+                sl_hit = exit_high >= sl_price
+                tp_hit = exit_low <= tp_price
+            if sl_hit:  # conservative: stop checked first
+                label[i] = 0
+                outcome[i] = OUTCOME_SL
+                exit_idx[i] = k
+                realized_r[i] = -1.0
+                hit = True
+                break
+            if tp_hit:
+                label[i] = 1
+                outcome[i] = OUTCOME_TP
+                exit_idx[i] = k
+                realized_r[i] = tp_mult / sl_mult
+                hit = True
+                break
+        if not hit:
+            k = t + max_hold
+            exit_price = (close[k] - half) if s >= 0 else (close[k] + half)
+            r = (exit_price - entry) / risk if s >= 0 else (entry - exit_price) / risk
+            label[i] = 1 if r > 0 else 0
+            outcome[i] = OUTCOME_TIMEOUT
+            exit_idx[i] = k
+            realized_r[i] = r
+
+    return {
+        "trigger": t_idx,
+        "label": label,
+        "outcome": outcome,
+        "exit": exit_idx,
+        "realized_r": realized_r,
+        "valid_mask": valid,
+    }
+
+
+def synthetic_market_bars(
+    n_bars: int = 20000,
+    seed: int = 7,
+    p_stay: float = 0.995,
+    clean_drift_autocorr: float = 0.35,
+    clean_vol: float = 0.6,
+    jumpy_vol: float = 2.2,
+    proxy_noise: float = 0.35,
+) -> Dict[str, np.ndarray]:
+    """Regime-switching synthetic bars for testing the meta-labeling stack.
+
+    Two persistent regimes: regime 0 ("clean") has momentum (positively
+    autocorrelated returns, low noise) where a momentum trigger has genuine
+    edge; regime 1 ("jumpy") is high-noise with no memory. The observable
+    ``regime_proxy`` is the true regime corrupted with Gaussian noise, so a
+    model must learn the filter from imperfect features - as in live data.
+    """
+    rng = np.random.default_rng(seed)
+    regime = np.zeros(n_bars, dtype=np.int64)
+    flips = rng.random(n_bars) > p_stay
+    state = 0
+    for t in range(n_bars):
+        if flips[t]:
+            state = 1 - state
+        regime[t] = state
+    ret = np.zeros(n_bars)
+    noise = rng.normal(size=n_bars)
+    for t in range(1, n_bars):
+        if regime[t] == 0:
+            ret[t] = clean_drift_autocorr * ret[t - 1] + clean_vol * noise[t]
+        else:
+            ret[t] = jumpy_vol * noise[t]
+    close = 2000.0 + np.cumsum(ret)
+    intrabar = np.abs(rng.normal(scale=0.6, size=n_bars)) + 0.2
+    prev = np.concatenate([[close[0]], close[:-1]])
+    high = np.maximum(close, prev) + intrabar
+    low = np.minimum(close, prev) - intrabar
+    hour = (np.arange(n_bars) // 4) % 24  # M15 bars
+    regime_proxy = regime + rng.normal(scale=proxy_noise, size=n_bars)
+    return {
+        "close": close,
+        "high": high,
+        "low": low,
+        "hour": hour.astype(np.float64),
+        "regime": regime,
+        "regime_proxy": regime_proxy,
+        "returns": ret,
+    }
+
+
+def momentum_triggers(close: np.ndarray, fast: int = 8, slow: int = 24, warmup: int = 30) -> np.ndarray:
+    """Long-side EMA crossover triggers (the simple mechanical primary rule)."""
+    close = np.asarray(close, dtype=np.float64)
+
+    def _ema(x: np.ndarray, span: int) -> np.ndarray:
+        alpha = 2.0 / (span + 1.0)
+        out = np.empty_like(x)
+        out[0] = x[0]
+        for t in range(1, len(x)):
+            out[t] = alpha * x[t] + (1 - alpha) * out[t - 1]
+        return out
+
+    f = _ema(close, fast)
+    s = _ema(close, slow)
+    above = f > s
+    cross_up = above & ~np.concatenate([[False], above[:-1]])
+    idx = np.flatnonzero(cross_up)
+    return idx[idx >= warmup]
+
+
+def build_features(
+    bars: Dict[str, np.ndarray],
+    atr: np.ndarray,
+    trigger_idx: np.ndarray,
+    atr_slow_period: int = 50,
+    mom_lookback: int = 6,
+) -> np.ndarray:
+    """Feature matrix for triggers, using ONLY information up to t-1.
+
+    Columns: recent momentum, ATR ratio (fast/slow), distance from EMA(48)
+    in ATR units, hour sin/cos, regime proxy at t-1.
+    """
+    close = bars["close"]
+    n = len(close)
+    slow_atr = np.full(n, np.nan)
+    tr_like = np.abs(np.diff(close, prepend=close[0]))
+    for t in range(atr_slow_period, n):
+        slow_atr[t] = tr_like[t - atr_slow_period + 1 : t + 1].mean()
+    ema48 = np.empty(n)
+    ema48[0] = close[0]
+    alpha = 2.0 / 49.0
+    for t in range(1, n):
+        ema48[t] = alpha * close[t] + (1 - alpha) * ema48[t - 1]
+
+    tm1 = trigger_idx - 1  # information set: previous closed bar
+    mom = (close[tm1] - close[tm1 - mom_lookback]) / np.where(atr[tm1] > 0, atr[tm1], 1.0)
+    atr_ratio = atr[tm1] / np.where(slow_atr[tm1] > 0, slow_atr[tm1], np.nan)
+    dist_ema = (close[tm1] - ema48[tm1]) / np.where(atr[tm1] > 0, atr[tm1], 1.0)
+    hr = bars["hour"][trigger_idx]
+    hour_sin = np.sin(2 * np.pi * hr / 24.0)
+    hour_cos = np.cos(2 * np.pi * hr / 24.0)
+    proxy = bars["regime_proxy"][tm1]
+    X = np.column_stack([mom, atr_ratio, dist_ema, hour_sin, hour_cos, proxy])
+    return np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)

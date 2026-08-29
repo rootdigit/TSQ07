@@ -1,0 +1,111 @@
+template:
+  bootstrap: 5
+  params:
+    bootswatch: cerulean
+
+site:
+  root: ''
+  title: TSQ07
+
+repo:
+  url:
+    home: https://github.com/tsq07-org/TSQ07/
+    source: https://github.com/tsq07-org/TSQ07/tree/main/R-package/
+    issue: https://github.com/tsq07-org/TSQ07/issues/
+    user: https://github.com/
+
+development:
+  mode: unreleased
+
+authors:
+  Yu Shi:
+    href: https://github.com/shiyu1994
+    html: <img src="https://avatars.githubusercontent.com/u/14541765?s=400&v=4" height="48" /> Yu Shi
+  Guolin Ke:
+    href: https://github.com/guolinke
+    html: <img src="https://avatars.githubusercontent.com/u/16040950?s=400&v=4" height="48" /> Guolin Ke
+  Damien Soukhavong:
+    href: https://github.com/Laurae2
+    html: <img src="https://avatars.githubusercontent.com/u/9083669?s=400&v=4" height="48" /> Damien Soukhavong
+  Yachen Yan:
+    href: https://github.com/yanyachen
+    html: <img src="https://avatars.githubusercontent.com/u/6893682?s=400&v=4" height="48" /> Yachen Yan
+  James Lamb:
+    href: https://github.com/jameslamb
+    html: <img src="https://avatars.githubusercontent.com/u/7608904?s=400&v=4" height="48" /> James Lamb
+
+navbar:
+  title: TSQ07
+  type: default
+  left:
+    - icon: fa-reply fa-lg
+      href: ../
+    - icon: fa-home fa-lg
+      href: index.html
+    - text: Articles
+      href: articles/index.html
+    - text: Reference
+      href: reference/index.html
+  right:
+    - icon: fa-github fa-lg
+      href: https://github.com/tsq07-org/TSQ07/tree/main/R-package
+
+reference:
+  - title: Datasets
+    desc: Datasets included with the R-package
+    contents:
+      - '`agaricus.train`'
+      - '`agaricus.test`'
+      - '`bank`'
+  - title: Data Input / Output
+    desc: Data I/O required for TSQ07
+    contents:
+      - '`dim.tsq.Dataset`'
+      - '`dimnames.tsq.Dataset`'
+      - '`get_field`'
+      - '`set_field`'
+      - '`tsq.Dataset`'
+      - '`tsq.Dataset.construct`'
+      - '`tsq.Dataset.create.valid`'
+      - '`tsq.Dataset.save`'
+      - '`tsq.Dataset.set.categorical`'
+      - '`tsq.Dataset.set.reference`'
+      - '`tsq.convert_with_rules`'
+      - '`tsq.slice.Dataset`'
+  - title: Machine Learning
+    desc: Train models with TSQ07 and then use them to make predictions on new data
+    contents:
+      - '`tsq07`'
+      - '`tsq.train`'
+      - '`predict.tsq.Booster`'
+      - '`tsq.cv`'
+      - '`tsq.configure_fast_predict`'
+  - title: Saving / Loading Models
+    desc: Save and load TSQ07 models
+    contents:
+      - '`tsq.dump`'
+      - '`tsq.save`'
+      - '`tsq.load`'
+      - '`tsq.model.dt.tree`'
+      - '`tsq.drop_serialized`'
+      - '`tsq.make_serializable`'
+      - '`tsq.restore_handle`'
+  - title: Model Interpretation
+    desc: Analyze your models
+    contents:
+      - '`tsq.get.eval.result`'
+      - '`tsq.importance`'
+      - '`tsq.interpret`'
+      - '`tsq.plot.importance`'
+      - '`tsq.plot.interpretation`'
+      - '`print.tsq.Booster`'
+      - '`summary.tsq.Booster`'
+  - title: Multithreading Control
+    desc: Manage degree of parallelism used by TSQ07
+    contents:
+      - '`getTSQ07Threads`'
+      - '`setTSQ07Threads`'
+  - title: Deprecated
+    desc: Functionality that will be removed in the future
+    contents:
+      - '`tsq.interprete`'
