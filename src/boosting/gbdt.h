@@ -500,6 +500,12 @@ class GBDT : public GBDTBase {
   void ApplyLangevinNoise();
 
   /*!
+  * \brief TSQ-07 extension: robust-boosting gradient clipping - clip gradients
+  *        to the gradient_clip_quantile quantile of their absolute values.
+  */
+  void ApplyGradientClip();
+
+  /*!
   * \brief updating score after tree was trained
   * \param tree Trained tree of this iteration
   * \param cur_tree_id Current tree for multiclass training

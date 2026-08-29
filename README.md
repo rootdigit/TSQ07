@@ -22,6 +22,7 @@ By <b>Root Digit LLC</b>.
   | Parameter | What it does |
   |---|---|
   | `langevin_noise` | Seed-deterministic Gaussian noise added to gradients each iteration (scaled to gradient RMS) — stops the trees from memorizing noise in the labels |
+  | `gradient_clip_quantile` | Robust boosting: per-iteration quantile clipping of gradients, so extreme-outcome samples cannot dominate tree construction |
   | `leaf_variance_penalty` | Each leaf output is scaled by `1 / (1 + nu * Var(label in leaf))` — inconsistent sample clusters get damped confidence |
   | `feature_attention_temperature` | Split gains scaled by `num_features * softmax(gain_share / T)` — splitting concentrates on historically informative features |
 
@@ -132,7 +133,8 @@ for train_ids, test_ids in split.split(lab["trigger"], lab["exit"]):
 |---|---|
 | `objectives` | `AsymmetricBinaryLoss` (false positives cost `alpha` times more — smooth, positive Hessian); `MeanVarianceSurrogate` (risk-adjusted fine-tuning via `init_score`) |
 | `labeling` | Wilder ATR; spread-aware triple-barrier labels (stop checked before target, timeouts labeled by sign at expiry, per-event spread arrays) |
-| `weights` | Average-uniqueness for overlapping events; causal EWMA volatility-regime weights; class balancing |
+| `weights` | Average-uniqueness for overlapping events; causal EWMA volatility-regime weights; exponential time-decay weights; class balancing |
+| `uncertainty` | Virtual-ensemble uncertainty from one booster; safeguarded Platt calibration; precision-**guaranteed** decision thresholds (exact binomial lower bounds) |
 | `validation` | `PurgedTimeSeriesSplit` with embargo; precision / EV metrics; EV-vs-threshold curves |
 | `basis` | Orthogonal-polynomial trend + Fourier seasonality coefficients of the trailing window (pair with `linear_tree=True`) |
 | `attention` | Kernel attention over past **resolved** events — "what happened the last times the market looked like this", causal by construction |

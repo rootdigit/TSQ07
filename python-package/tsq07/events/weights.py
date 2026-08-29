@@ -70,6 +70,19 @@ def class_balance_weights(y: np.ndarray) -> np.ndarray:
     return w
 
 
+def time_decay_weights(event_times: np.ndarray, halflife: float) -> np.ndarray:
+    """Exponential recency weights: ``w = 0.5 ** ((t_max - t) / halflife)``.
+
+    ``event_times`` and ``halflife`` share whatever unit you choose (bars,
+    seconds, days). The newest event gets weight 1.0; an event one halflife
+    older gets 0.5. Causal by construction - weights depend only on times.
+    """
+    t = np.asarray(event_times, dtype=np.float64)
+    if halflife <= 0:
+        raise ValueError("halflife must be positive")
+    return np.power(0.5, (t.max() - t) / halflife)
+
+
 def combine_weights(*weight_arrays: Optional[np.ndarray], normalize: bool = True) -> np.ndarray:
     """Multiply weight vectors elementwise; optionally rescale to mean 1.0.
 

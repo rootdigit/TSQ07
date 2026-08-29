@@ -28,8 +28,10 @@ from .labeling import synthetic_market_bars, triple_barrier_labels, wilder_atr
 from .leaf_tools import leaf_audit, leaf_stats, scale_leaves_by_mean, shrink_leaves_by_variance
 from .objectives import AsymmetricBinaryLoss, MeanVarianceSurrogate
 from .pipeline import MetaLabelPipeline
+from .uncertainty import apply_platt, platt_calibrate, precision_guaranteed_threshold, virtual_ensemble_predict
 from .validation import PurgedTimeSeriesSplit, ev_threshold_curve, precision_at
-from .weights import average_uniqueness, class_balance_weights, combine_weights, ewma_regime_weights
+from .weights import (average_uniqueness, class_balance_weights, combine_weights,
+                      ewma_regime_weights, time_decay_weights)
 
 __all__ = [
     "AsymmetricBinaryLoss",
@@ -45,6 +47,11 @@ __all__ = [
     "ewma_regime_weights",
     "class_balance_weights",
     "combine_weights",
+    "time_decay_weights",
+    "virtual_ensemble_predict",
+    "platt_calibrate",
+    "apply_platt",
+    "precision_guaranteed_threshold",
     "PurgedTimeSeriesSplit",
     "ev_threshold_curve",
     "precision_at",

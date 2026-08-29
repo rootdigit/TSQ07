@@ -243,8 +243,40 @@ void GBDT::Boosting() {
     objective_function_->
       GetGradients(GetTrainingScore(&num_score), gradients_pointer_, hessians_pointer_);
   }
+  if (config_->gradient_clip_quantile > 0.0 && !boosting_on_gpu_) {
+    ApplyGradientClip();
+  }
   if (config_->langevin_noise > 0.0 && !boosting_on_gpu_) {
     ApplyLangevinNoise();
+  }
+}
+
+void GBDT::ApplyGradientClip() {
+  const double q = config_->gradient_clip_quantile;
+  if (q <= 0.0 || q >= 1.0) {
+    return;
+  }
+  const int64_t total = static_cast<int64_t>(num_data_) * num_tree_per_iteration_;
+  if (total <= 1) {
+    return;
+  }
+  std::vector<score_t> abs_g(static_cast<size_t>(total));
+  for (int64_t i = 0; i < total; ++i) {
+    abs_g[static_cast<size_t>(i)] = std::fabs(gradients_pointer_[i]);
+  }
+  int64_t k = static_cast<int64_t>(q * static_cast<double>(total));
+  k = std::min<int64_t>(std::max<int64_t>(k, 0), total - 1);
+  std::nth_element(abs_g.begin(), abs_g.begin() + k, abs_g.end());
+  const score_t threshold = abs_g[static_cast<size_t>(k)];
+  if (threshold <= 0) {
+    return;
+  }
+  for (int64_t i = 0; i < total; ++i) {
+    if (gradients_pointer_[i] > threshold) {
+      gradients_pointer_[i] = threshold;
+    } else if (gradients_pointer_[i] < -threshold) {
+      gradients_pointer_[i] = -threshold;
+    }
   }
 }
 

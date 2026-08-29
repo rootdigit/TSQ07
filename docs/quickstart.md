@@ -54,6 +54,7 @@ params = {
     "objective": "binary",
     "num_leaves": 31,
     "langevin_noise": 0.1,                # gradient-noise regularization
+    "gradient_clip_quantile": 0.98,       # robust boosting vs outlier outcomes
     "leaf_variance_penalty": 2.0,         # damp leaves built from inconsistent labels
     "feature_attention_temperature": 0.1, # concentrate splits on proven features
 }

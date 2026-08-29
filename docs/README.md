@@ -4,7 +4,7 @@
 |---|---|
 | [Installation](installation.md) | Building the engine and installing the Python package |
 | [Quick start](quickstart.md) | Training, predicting, saving/loading, sklearn-style API |
-| [Engine parameters](parameters.md) | The TSQ-07 extension parameters in depth: `langevin_noise`, `leaf_variance_penalty`, `feature_attention_temperature` |
+| [Engine parameters](parameters.md) | The TSQ-07 extension parameters in depth: `langevin_noise`, `gradient_clip_quantile`, `leaf_variance_penalty`, `feature_attention_temperature` |
 | [Event toolkit](events-toolkit.md) | `tsq07.events` end to end: labeling, weighting, validation, objectives, features, leaf tools, pipeline |
 | [Methodology](methodology.md) | The validation rules that keep results honest: leakage control, threshold discipline, placebo and canary tests |
 

@@ -1,6 +1,6 @@
 # TSQ-07 engine parameters
 
-These three parameters are native C++ extensions. Each defaults to `0.0`
+These four parameters are native C++ extensions. Each defaults to `0.0`
 (disabled), and with all of them disabled the engine is bit-identical to its
 classical baseline. They apply to the CPU tree learners (serial, feature/data/
 voting parallel, GPU); the experimental CUDA learner ignores them.
@@ -34,6 +34,29 @@ log-loss of all configs and a 24% smaller overfitting gap (combined with
 **Tuning.** Try `0.05 - 0.5`. Larger values slow convergence (add rounds).
 Applies to built-in objectives only - a custom Python objective computes its
 own gradients, so add noise there if needed.
+
+---
+
+## `gradient_clip_quantile`
+
+**What it does.** Each iteration, gradients are clipped to the chosen quantile
+of their absolute values:
+
+```
+T = quantile(|g|, q)        g_i <- clip(g_i, -T, +T)
+```
+
+**Why.** A single extreme-outcome sample produces an outsized gradient that can
+bend whole trees around it. Quantile clipping is robust boosting: the outlier
+still participates, but with a bounded voice. Unlike winsorizing the labels,
+it adapts every iteration to the current residual scale.
+
+**Verified.** On a regression task with 1% extreme label outliers, `q = 0.95`
+strictly reduces validation error versus unclipped training.
+
+**Tuning.** Typical `0.95 - 0.995`. `0.0` disables; values `>= 1.0` are treated
+as disabled. Applies to built-in objectives on CPU boosting; runs before
+`langevin_noise` when both are set.
 
 ---
 
@@ -93,7 +116,7 @@ exactly the informative pair.
 
 ## Interactions and determinism
 
-- The three extensions compose; in corpus testing, `langevin_noise=0.1` +
+- The extensions compose; in corpus testing, `langevin_noise=0.1` +
   `leaf_variance_penalty=2` was the best-generalizing combination.
 - For exactly reproducible experiments set `deterministic=true`, a fixed
   `seed`, and a fixed `num_threads`.

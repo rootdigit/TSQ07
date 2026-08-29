@@ -257,6 +257,7 @@ const std::unordered_set<std::string>& Config::parameter_set() {
   "leaf_variance_penalty",
   "langevin_noise",
   "feature_attention_temperature",
+  "gradient_clip_quantile",
   "interaction_constraints",
   "verbosity",
   "input_model",
@@ -513,6 +514,9 @@ void Config::GetMembersFromString(const std::unordered_map<std::string, std::str
   GetDouble(params, "feature_attention_temperature", &feature_attention_temperature);
   CHECK_GE(feature_attention_temperature,  0.0);
 
+  GetDouble(params, "gradient_clip_quantile", &gradient_clip_quantile);
+  CHECK_GE(gradient_clip_quantile,  0.0);
+
   GetString(params, "interaction_constraints", &interaction_constraints);
 
   GetInt(params, "verbosity", &verbosity);
@@ -755,6 +759,7 @@ std::string Config::SaveMembersToString() const {
   str_buf << "[leaf_variance_penalty: " << leaf_variance_penalty << "]\n";
   str_buf << "[langevin_noise: " << langevin_noise << "]\n";
   str_buf << "[feature_attention_temperature: " << feature_attention_temperature << "]\n";
+  str_buf << "[gradient_clip_quantile: " << gradient_clip_quantile << "]\n";
   str_buf << "[interaction_constraints: " << interaction_constraints << "]\n";
   str_buf << "[verbosity: " << verbosity << "]\n";
   str_buf << "[saved_feature_importance_type: " << saved_feature_importance_type << "]\n";
@@ -885,6 +890,7 @@ const std::unordered_map<std::string, std::vector<std::string>>& Config::paramet
     {"leaf_variance_penalty", {}},
     {"langevin_noise", {}},
     {"feature_attention_temperature", {}},
+    {"gradient_clip_quantile", {}},
     {"interaction_constraints", {}},
     {"verbosity", {"verbose"}},
     {"input_model", {"model_input", "model_in"}},
@@ -1034,6 +1040,7 @@ const std::unordered_map<std::string, std::string>& Config::ParameterTypes() {
     {"leaf_variance_penalty", "double"},
     {"langevin_noise", "double"},
     {"feature_attention_temperature", "double"},
+    {"gradient_clip_quantile", "double"},
     {"interaction_constraints", "vector<vector<int>>"},
     {"verbosity", "int"},
     {"input_model", "string"},

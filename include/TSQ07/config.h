@@ -606,6 +606,13 @@ struct Config {
   // desc = **Note**: CPU tree learners only; recorded split gains include the attention scaling
   double feature_attention_temperature = 0.0;
 
+  // check = >= 0.0
+  // desc = TSQ-07 extension: robust-boosting gradient clipping - each iteration, gradients are clipped to the ``gradient_clip_quantile`` quantile of their absolute values
+  // desc = tames the outsized gradients produced by extreme-outcome samples, so single outliers cannot dominate tree construction
+  // desc = typical values ``0.95 - 0.995``; ``0.0`` (the default) disables, and values ``>= 1.0`` are treated as disabled
+  // desc = applies to built-in objectives on CPU boosting
+  double gradient_clip_quantile = 0.0;
+
   // desc = controls which features can appear in the same branch
   // desc = by default interaction constraints are disabled, to enable them you can specify
   // descl2 = for CLI, lists separated by commas, e.g. ``[0,1,2],[2,3]``

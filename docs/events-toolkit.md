@@ -119,3 +119,35 @@ pipe.oos_ev_all_        # EV per event, taking every trigger (baseline)
 pipe.oos_ev_filtered_   # EV per event above the selected threshold
 decision = pipe.decide(X_new)   # {"prob": ..., "take": ...}
 ```
+
+## 8. Uncertainty, calibration, and guaranteed thresholds
+
+```python
+from tsq07.events import (virtual_ensemble_predict, platt_calibrate, apply_platt,
+                          precision_guaranteed_threshold, time_decay_weights)
+
+# epistemic uncertainty from ONE booster - no retraining:
+ve = virtual_ensemble_predict(booster, X_new, n_slices=8)
+confident = ve["std"] < np.quantile(ve["std"], 0.8)   # act only where the model is stable
+
+# recalibrate scores on a purged validation slice:
+a, b = platt_calibrate(raw_val_scores, y_val)
+prob = apply_platt(raw_live_scores, a, b)
+
+# a threshold whose precision is GUARANTEED, not estimated:
+res = precision_guaranteed_threshold(prob_cal, y_cal,
+                                     target_precision=0.6, confidence=0.9)
+# res is None when the promise is unreachable - the honest answer.
+
+# emphasize recent history when regimes drift:
+w = combine_weights(w, time_decay_weights(event_times, halflife=180 * 86400))
+```
+
+- `virtual_ensemble_predict` measures the disagreement between staged
+  sub-ensembles of a single model; regions where late boosting keeps revising
+  its answer are regions to distrust.
+- `platt_calibrate` uses a safeguarded (standardized, line-searched) Newton
+  fit; calibrate on held-out data only.
+- `precision_guaranteed_threshold` returns the lowest threshold whose exact
+  binomial (Clopper-Pearson) lower confidence bound on precision clears your
+  target - a distribution-free guarantee sized to your calibration sample.
