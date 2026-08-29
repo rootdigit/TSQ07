@@ -8,6 +8,7 @@ import numpy as np
 OUTCOME_TP = 1
 OUTCOME_TIMEOUT = 0
 OUTCOME_SL = -1
+OUTCOME_UNFILLED = 2
 
 
 def wilder_atr(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: int = 14) -> np.ndarray:
@@ -40,6 +41,11 @@ def triple_barrier_labels(
     sl_mult: float = 1.0,
     max_hold: int = 12,
     spread: Union[float, np.ndarray] = 0.0,
+    entry: str = "close",
+    slippage: float = 0.0,
+    open_: Optional[np.ndarray] = None,
+    limit_offset_atr: float = 0.0,
+    fill_window: int = 3,
 ) -> Dict[str, np.ndarray]:
     """Label event triggers with the triple-barrier method.
 
@@ -51,6 +57,25 @@ def triple_barrier_labels(
 
     ``spread`` may be a scalar or a per-trigger array (e.g. the recorded bar
     spread at each trigger, in price units) aligned with ``trigger_idx``.
+
+    Execution realism: with ``entry="close"`` (default) the fill is the
+    trigger bar's close. With ``entry="next_open"`` the fill is the NEXT
+    bar's open (pass ``open_``) - the honest model for a system that decides
+    on a completed bar and executes immediately after; barriers are anchored
+    to that fill, and the entry bar itself can hit them. ``slippage`` is an
+    adverse price adjustment added to market fills on top of the half-spread.
+
+    ``entry="limit"`` models passive (maker) execution: a limit order at
+    ``close -/+ limit_offset_atr * ATR`` (long/short), valid ``fill_window``
+    bars. Conservative fill rule on bid bars: a long fills only when
+    ``low < limit - spread`` (price must trade THROUGH the level net of
+    spread; a touch is not a fill); a short fills when ``high > limit``.
+    The fill price is the limit itself, so the half-spread and slippage are
+    never paid on entry. Barriers anchor to the fill price, the fill bar can
+    stop the position out (checked pessimistically), and the vertical
+    barrier counts from the fill bar. Unfilled orders are returned with
+    ``outcome = 2`` and ``filled = False`` - exclude them via the ``filled``
+    mask; they are missed events, not losses.
 
     Returns a dict of aligned arrays over the VALID triggers:
     ``trigger`` (bar index), ``label`` (1/0), ``outcome`` (1 TP, -1 SL,
@@ -72,8 +97,17 @@ def triple_barrier_labels(
     )
     if len(spreads) != len(trigger_idx):
         raise ValueError(f"spread array length {len(spreads)} != number of triggers {len(trigger_idx)}")
+    if entry not in ("close", "next_open", "limit"):
+        raise ValueError("entry must be 'close', 'next_open' or 'limit'")
+    if entry == "next_open":
+        if open_ is None:
+            raise ValueError("entry='next_open' requires the open_ price array")
+        open_ = np.asarray(open_, dtype=np.float64)
+    if entry == "limit" and fill_window < 1:
+        raise ValueError("fill_window must be >= 1")
 
-    valid = (trigger_idx + max_hold < n) & np.isfinite(atr[np.clip(trigger_idx, 0, n - 1)]) & (atr[np.clip(trigger_idx, 0, n - 1)] > 0)
+    horizon = max_hold + (fill_window if entry == "limit" else 0)
+    valid = (trigger_idx + horizon < n) & np.isfinite(atr[np.clip(trigger_idx, 0, n - 1)]) & (atr[np.clip(trigger_idx, 0, n - 1)] > 0)
     t_idx = trigger_idx[valid]
     t_sides = sides[valid]
     t_spreads = spreads[valid]
@@ -83,6 +117,7 @@ def triple_barrier_labels(
     outcome = np.zeros(m, dtype=np.int64)
     exit_idx = np.zeros(m, dtype=np.int64)
     realized_r = np.zeros(m, dtype=np.float64)
+    filled = np.ones(m, dtype=bool)
 
     for i in range(m):
         t = t_idx[i]
@@ -90,17 +125,46 @@ def triple_barrier_labels(
         a = atr[t]
         half = t_spreads[i] / 2.0
         risk = sl_mult * a
-        if s >= 0:  # long: enter at ask, exit at bid
-            entry = close[t] + half
-            tp_price = entry + tp_mult * a
-            sl_price = entry - risk
-        else:  # short: enter at bid, exit at ask
-            entry = close[t] - half
-            tp_price = entry - tp_mult * a
-            sl_price = entry + risk
+
+        if entry == "limit":
+            if s >= 0:
+                limit_price = close[t] - limit_offset_atr * a
+            else:
+                limit_price = close[t] + limit_offset_atr * a
+            fill_bar = -1
+            for f in range(t + 1, t + fill_window + 1):
+                if s >= 0:
+                    if low[f] < limit_price - t_spreads[i]:  # ask traded through
+                        fill_bar = f
+                        break
+                else:
+                    if high[f] > limit_price:                 # bid traded through
+                        fill_bar = f
+                        break
+            if fill_bar < 0:
+                filled[i] = False
+                outcome[i] = OUTCOME_UNFILLED
+                exit_idx[i] = t
+                continue
+            entry_price = limit_price
+            scan_start, scan_end = fill_bar, fill_bar + max_hold
+        else:
+            fill_base = open_[t + 1] if entry == "next_open" else close[t]
+            if s >= 0:  # long: enter at ask (plus adverse slippage)
+                entry_price = fill_base + half + slippage
+            else:       # short: enter at bid (minus adverse slippage)
+                entry_price = fill_base - half - slippage
+            scan_start, scan_end = t + 1, t + max_hold
+
+        if s >= 0:
+            tp_price = entry_price + tp_mult * a
+            sl_price = entry_price - risk
+        else:
+            tp_price = entry_price - tp_mult * a
+            sl_price = entry_price + risk
 
         hit = False
-        for k in range(t + 1, t + max_hold + 1):
+        for k in range(scan_start, scan_end + 1):
             if s >= 0:
                 exit_low = low[k] - half
                 exit_high = high[k] - half
@@ -126,9 +190,9 @@ def triple_barrier_labels(
                 hit = True
                 break
         if not hit:
-            k = t + max_hold
-            exit_price = (close[k] - half) if s >= 0 else (close[k] + half)
-            r = (exit_price - entry) / risk if s >= 0 else (entry - exit_price) / risk
+            k = scan_end
+            exit_price = (close[k] - half - slippage) if s >= 0 else (close[k] + half + slippage)
+            r = (exit_price - entry_price) / risk if s >= 0 else (entry_price - exit_price) / risk
             label[i] = 1 if r > 0 else 0
             outcome[i] = OUTCOME_TIMEOUT
             exit_idx[i] = k
@@ -141,6 +205,7 @@ def triple_barrier_labels(
         "exit": exit_idx,
         "realized_r": realized_r,
         "valid_mask": valid,
+        "filled": filled,
     }
 
 

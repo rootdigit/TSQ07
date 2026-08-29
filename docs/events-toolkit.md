@@ -31,7 +31,21 @@ Semantics that matter:
 - Returns come back as `realized_r` in R-multiples (risk-unit normalized).
 
 Returned dict: `trigger`, `label` (1/0), `outcome` (+1 upper / -1 lower /
-0 expiry), `exit`, `realized_r`, `valid_mask`.
+0 expiry / 2 unfilled), `exit`, `realized_r`, `valid_mask`, `filled`.
+
+**Execution models.** `entry="close"` (default) fills at the trigger bar's
+close. `entry="next_open"` fills at the NEXT bar's open plus adverse
+`slippage` (pass `open_`) — the honest choice for a system that decides on a
+completed bar and executes immediately after. `entry="limit"` models passive
+fills: an order at `close -/+ limit_offset_atr * ATR`, valid `fill_window`
+bars, with a conservative trade-through rule (a touch is not a fill; longs
+require the price to trade through the level net of spread). Unfilled orders
+return `outcome = 2` with `filled = False` — missed events, never losses.
+A measured caution to carry with you: passive fills are adversely selected —
+in our testing, deep limit orders realized only ~12% of their theoretical
+cost savings, because they fill most reliably exactly when the move keeps
+running against the position. Always compare execution modes on your own
+events before assuming maker economics.
 
 ## 2. Weight events honestly
 
