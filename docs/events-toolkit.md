@@ -18,6 +18,7 @@ lab = triple_barrier_labels(
     sl_mult=1.0,              # lower barrier: -1.0 * ATR (the risk unit "R")
     max_hold=12,              # vertical barrier in bars
     spread=cost_at_trigger,   # scalar OR per-event cost array, in price units
+    price_basis="mid",        # "mid" bars, or "bid" bars (most FX/CFD feeds)
 )
 ```
 
@@ -25,7 +26,14 @@ Semantics that matter:
 
 - Entry and exit prices are pushed through the cost (`spread`), so labels are
   **net of costs** - a marginal winner with a wide cost becomes a loss.
+- `price_basis` says what your bars are. With `"mid"` (default) the ask is
+  `price + spread/2` and the bid `price - spread/2`; with `"bid"` the bid is
+  the bar price and the ask `price + spread`. Longs buy at the ask and sell at
+  the bid, shorts the reverse - in every entry mode and on every exit.
 - Within a bar, the **lower barrier is checked before the upper** (conservative).
+- Stops fill at the stop price, or at the bar's open when the bar gaps through
+  it (pass `open_` to model gaps), worsened by `slippage` - so a stop-out can
+  cost more than 1R. Targets are limit orders and fill at the target price.
 - Vertical-barrier expiries are labeled by the **sign of the net return**, so an
   event that expires positive is not recorded as a failure.
 - Returns come back as `realized_r` in R-multiples (risk-unit normalized).
@@ -38,9 +46,11 @@ close. `entry="next_open"` fills at the NEXT bar's open plus adverse
 `slippage` (pass `open_`) — the honest choice for a system that decides on a
 completed bar and executes immediately after. `entry="limit"` models passive
 fills: an order at `close -/+ limit_offset_atr * ATR`, valid `fill_window`
-bars, with a conservative trade-through rule (a touch is not a fill; longs
-require the price to trade through the level net of spread). Unfilled orders
-return `outcome = 2` with `filled = False` — missed events, never losses.
+bars, with a conservative trade-through rule: a long fills only when the ask
+trades below the limit, a short only when the bid trades above it (a touch is
+not a fill). On the fill bar only the stop is checked - the bar's high and low
+may have come before the fill, so a target there cannot be confirmed. Unfilled
+orders return `outcome = 2` with `filled = False` — missed events, never losses.
 A measured caution to carry with you: passive fills are adversely selected —
 in our testing, deep limit orders realized only ~12% of their theoretical
 cost savings, because they fill most reliably exactly when the move keeps
@@ -70,7 +80,7 @@ w = combine_weights(
 ```python
 from tsq07.events import PurgedTimeSeriesSplit, ev_threshold_curve
 
-split = PurgedTimeSeriesSplit(n_splits=4, embargo_bars=96)
+split = PurgedTimeSeriesSplit(n_splits=4, embargo_bars=96, walk_forward=False)
 for train_ids, test_ids in split.split(lab["trigger"], lab["exit"]):
     ...
 ```
@@ -78,6 +88,11 @@ for train_ids, test_ids in split.split(lab["trigger"], lab["exit"]):
 Because each label spans a window of time, ordinary time splits still leak.
 `PurgedTimeSeriesSplit` removes any training event whose window overlaps the
 test window (purge) and any that begins in the embargo zone right after it.
+
+By default it is purged **k-fold**: each test block is trained on events from
+both sides of it, including later ones. Set `walk_forward=True` to train each
+block only on events that ended before it starts - the way the model is
+actually deployed. Walk-forward skips the first block (it has no past).
 
 Pick the decision threshold with `ev_threshold_curve(prob, realized_r)` -
 maximizing **expected value per taken event**, not accuracy - and always select
@@ -125,14 +140,19 @@ from tsq07.events.pipeline import MetaLabelConfig
 
 cfg = MetaLabelConfig(tp_mult=1.5, sl_mult=1.0, max_hold=12,
                       alpha=1.0, leaf_variance_penalty=2.0,
-                      n_splits=4, embargo_bars=96)
+                      n_splits=4, embargo_bars=96, walk_forward=True)
 pipe = MetaLabelPipeline(cfg).fit(bars, atr, trigger_idx, X,
                                   spread=cost_at_trigger, side=sides)
 
 pipe.oos_ev_all_        # EV per event, taking every trigger (baseline)
-pipe.oos_ev_filtered_   # EV per event above the selected threshold
+pipe.oos_ev_filtered_   # EV per event above the threshold (honest, see below)
 decision = pipe.decide(X_new)   # {"prob": ..., "take": ...}
 ```
+
+`oos_ev_filtered_` judges each fold at a threshold chosen on the *other*
+folds' predictions (earlier folds only with `walk_forward=True`), so no fold
+picks its own threshold. `pipe.tau_` - the threshold `decide` uses - is
+chosen on all out-of-sample predictions.
 
 ## 8. Uncertainty, calibration, and guaranteed thresholds
 
@@ -162,6 +182,10 @@ w = combine_weights(w, time_decay_weights(event_times, halflife=180 * 86400))
   its answer are regions to distrust.
 - `platt_calibrate` uses a safeguarded (standardized, line-searched) Newton
   fit; calibrate on held-out data only.
-- `precision_guaranteed_threshold` returns the lowest threshold whose exact
-  binomial (Clopper-Pearson) lower confidence bound on precision clears your
-  target - a distribution-free guarantee sized to your calibration sample.
+- `precision_guaranteed_threshold` tries up to `n_candidates` (default 20)
+  thresholds fixed in advance from the scores, and returns the lowest whose
+  exact binomial (Clopper-Pearson) lower bound on precision clears your target.
+  The bounds are Bonferroni-corrected for the number of candidates, so the
+  chance of returning a threshold whose true precision is below target stays
+  within `1 - confidence`. It assumes future events resemble the calibration
+  set; recalibrate when regimes change.

@@ -81,8 +81,8 @@ and the training `Dataset`, and returns `(gradient, hessian)` per sample. Two
 things to remember on this path:
 
 1. `predict()` returns raw scores - apply the sigmoid yourself.
-2. Engine-side gradient hooks (`langevin_noise`) do not apply, since gradients
-   come from your code - add noise inside your objective if you want it.
+2. The engine's gradient hooks (`gradient_clip_quantile`, `langevin_noise`)
+   still apply: they act on the gradients your callable returns.
 
 ```python
 from tsq07.events import AsymmetricBinaryLoss

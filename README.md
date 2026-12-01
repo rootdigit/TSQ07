@@ -26,13 +26,15 @@ By <b>Root Digit LLC</b>.
   | `leaf_variance_penalty` | Each leaf output is scaled by `1 / (1 + nu * Var(label in leaf))` — inconsistent sample clusters get damped confidence |
   | `feature_attention_temperature` | Split gains scaled by `num_features * softmax(gain_share / T)` — splitting concentrates on historically informative features |
 
-  Measured on a 39,000-event benchmark corpus with purged validation: the extensions cut the
-  out-of-sample overfitting gap by **24%** and improved OOS log-loss and AUC, with
-  **bit-identical** baseline behavior when switched off. On noisy small samples,
-  `langevin_noise` improves validation loss by ~5%.
+  Measured on a private 39,000-event corpus (not included in this repo) with purged
+  validation: the extensions cut the out-of-sample overfitting gap by **24%** and improved
+  OOS log-loss and AUC, with **bit-identical** baseline behavior when switched off. On noisy
+  small samples, `langevin_noise` improves validation loss by ~5%.
+  [`examples/benchmark_synthetic.py`](examples/benchmark_synthetic.py) runs a reproducible
+  comparison on public synthetic data.
 
 - **A complete event meta-labeling toolkit** (`tsq07.events`): cost-aware
-  triple-barrier labeling, overlap-aware sample weighting, purged walk-forward
+  triple-barrier labeling, overlap-aware sample weighting, purged k-fold and walk-forward
   validation with embargo, expected-value thresholding, interpretable basis features,
   causal similarity-attention features, and post-training leaf auditing/reshaping.
 
@@ -64,6 +66,16 @@ sh ./build-python.sh install --precompile
 On Windows you can also simply copy `lib_tsq07.dll` (plus your compiler's runtime
 DLLs if using MinGW) into `python-package/tsq07/lib/` and put `python-package` on
 `PYTHONPATH` — the loader searches there first.
+
+**Tests** — after installing the Python package:
+
+```sh
+python -m pip install pytest
+python -m pytest tests/python_package_test
+```
+
+CI runs the same build and tests on Linux, macOS and Windows for every push and
+pull request.
 
 ## Quick start — core engine
 
@@ -117,14 +129,21 @@ w = combine_weights(
     ewma_regime_weights(bar_returns, lab["trigger"]),         # causal vol regimes
 )
 
-split = PurgedTimeSeriesSplit(n_splits=4, embargo_bars=96)
+params = {"objective": "binary", "num_leaves": 15, "verbose": -1}
+split = PurgedTimeSeriesSplit(n_splits=4, embargo_bars=96, walk_forward=True)
 for train_ids, test_ids in split.split(lab["trigger"], lab["exit"]):
-    booster = tsq.train({"objective": "binary", "num_leaves": 15, "verbose": -1},
-                        tsq.Dataset(X[train_ids], label=y[train_ids], weight=w[train_ids]),
+    # choose the threshold on a held-back tail of the TRAINING events, never on test
+    cut = int(0.8 * len(train_ids))                     # train_ids are in time order
+    head, tail = train_ids[:cut], train_ids[cut:]
+    head = head[lab["exit"][head] < lab["trigger"][tail].min()]   # purge across the cut
+    tuner = tsq.train(params, tsq.Dataset(X[head], label=y[head], weight=w[head]),
+                      num_boost_round=150)
+    tau = ev_threshold_curve(tuner.predict(X[tail]), r[tail])["tau_star"]
+
+    booster = tsq.train(params, tsq.Dataset(X[train_ids], label=y[train_ids], weight=w[train_ids]),
                         num_boost_round=150)
-    prob = booster.predict(X[test_ids])
-    curve = ev_threshold_curve(prob, r[test_ids])   # act only above tau*
-    print(curve["tau_star"], curve["ev"].max())
+    take = booster.predict(X[test_ids]) >= tau          # tau was frozen before seeing test
+    print(tau, r[test_ids][take].mean())                # honest test EV per taken event
 ```
 
 ## The `tsq07.events` toolkit
@@ -134,8 +153,8 @@ for train_ids, test_ids in split.split(lab["trigger"], lab["exit"]):
 | `objectives` | `AsymmetricBinaryLoss` (false positives cost `alpha` times more — smooth, positive Hessian); `MeanVarianceSurrogate` (risk-adjusted fine-tuning via `init_score`) |
 | `labeling` | Wilder ATR; spread-aware triple-barrier labels (stop checked before target, timeouts labeled by sign at expiry, per-event spread arrays) |
 | `weights` | Average-uniqueness for overlapping events; causal EWMA volatility-regime weights; exponential time-decay weights; class balancing |
-| `uncertainty` | Virtual-ensemble uncertainty from one booster; safeguarded Platt calibration; precision-**guaranteed** decision thresholds (exact binomial lower bounds) |
-| `validation` | `PurgedTimeSeriesSplit` with embargo; precision / EV metrics; EV-vs-threshold curves |
+| `uncertainty` | Virtual-ensemble uncertainty from one booster; safeguarded Platt calibration; precision-**guaranteed** decision thresholds (exact binomial lower bounds, corrected for the threshold search) |
+| `validation` | `PurgedTimeSeriesSplit` (k-fold or walk-forward) with embargo; precision / EV metrics; EV-vs-threshold curves |
 | `basis` | Orthogonal-polynomial trend + Fourier seasonality coefficients of the trailing window (pair with `linear_tree=True`) |
 | `attention` | Kernel attention over past **resolved** events — "what happened the last times the market looked like this", causal by construction |
 | `leaf_tools` | Per-leaf audits; variance shrinkage and volatility scaling of leaf outputs via `Booster.set_leaf_output` |

@@ -3,7 +3,9 @@
 These four parameters are native C++ extensions. Each defaults to `0.0`
 (disabled), and with all of them disabled the engine is bit-identical to its
 classical baseline. They apply to the CPU tree learners (serial, feature/data/
-voting parallel, GPU); the experimental CUDA learner ignores them.
+voting parallel, GPU); the experimental CUDA learner ignores them, and the two
+gradient hooks (`langevin_noise`, `gradient_clip_quantile`) are skipped with a
+warning when a built-in objective computes gradients on the GPU.
 
 ---
 
@@ -26,14 +28,16 @@ sample around the loss surface instead of descending into memorization -
 a stochastic-regularization effect that shows up directly as a smaller
 train/validation gap.
 
-**Measured.** On a 39k-event benchmark corpus with purged validation: best OOS
-log-loss of all configs and a 24% smaller overfitting gap (combined with
-`leaf_variance_penalty`). On small noisy samples (n=300, 40 noise features):
-~5% better validation loss at `0.5`.
+**Measured.** On a private 39k-event corpus (not included in this repo) with
+purged validation: best OOS log-loss of all configs and a 24% smaller
+overfitting gap (combined with `leaf_variance_penalty`). On small noisy
+samples (n=300, 40 noise features): ~5% better validation loss at `0.5`.
+`examples/benchmark_synthetic.py` runs a reproducible comparison on public
+synthetic data.
 
 **Tuning.** Try `0.05 - 0.5`. Larger values slow convergence (add rounds).
-Applies to built-in objectives only - a custom Python objective computes its
-own gradients, so add noise there if needed.
+Applies to built-in and custom objectives alike: with a custom objective the
+noise is added to the gradients your callable returns.
 
 ---
 
@@ -55,7 +59,7 @@ it adapts every iteration to the current residual scale.
 strictly reduces validation error versus unclipped training.
 
 **Tuning.** Typical `0.95 - 0.995`. `0.0` disables; values `>= 1.0` are treated
-as disabled. Applies to built-in objectives on CPU boosting; runs before
+as disabled. Applies to built-in and custom objectives; runs before
 `langevin_noise` when both are set.
 
 ---
@@ -77,6 +81,15 @@ outcomes is an unreliable cluster - it should speak with a quieter voice. For
 binary labels the variance is `p(1-p)` (impurity); when training on continuous
 outcomes (e.g. realized R-multiples), it directly penalizes outcome variance
 inside the leaf.
+
+**Multiclass.** Each class's trees use the variance of that class's 0/1
+indicator (`p(1-p)` for the class share `p` in the leaf), never the variance
+of the class numbers, so renumbering classes does not change the model.
+
+**Distributed training.** With the data and voting parallel learners (and
+Dask), each machine holds only part of the rows. The per-leaf label statistics
+are summed across machines before damping, so every machine applies the same
+factor and the trees stay identical.
 
 **Tuning.** Binary labels: variance is at most 0.25, so `nu` in `2 - 20` gives
 mild-to-strong damping (`nu=8` on a 50/50 leaf scales it by 1/3). Continuous
