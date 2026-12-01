@@ -269,28 +269,48 @@ void SerialTreeLearner::ApplyLeafVariancePenalty(Tree* tree) const {
   if (nu <= 0.0 || label == nullptr) {
     return;
   }
+  const int num_leaves = tree->num_leaves();
+  // A multiclass label is a class number, whose variance means nothing:
+  // each class's tree uses the 0/1 indicator of its own class instead.
+  const int class_index = tree_class_index_;
+  // per-leaf [count, sum, sum of squares] of the label
+  std::vector<double> moments(static_cast<size_t>(num_leaves) * 3, 0.0);
   OMP_INIT_EX();
   #pragma omp parallel for num_threads(OMP_NUM_THREADS()) schedule(static)
-  for (int i = 0; i < tree->num_leaves(); ++i) {
+  for (int i = 0; i < num_leaves; ++i) {
     OMP_LOOP_EX_BEGIN();
     data_size_t cnt_leaf_data = 0;
     const data_size_t* idx = data_partition_->GetIndexOnLeaf(i, &cnt_leaf_data);
-    if (cnt_leaf_data > 1) {
-      double sum = 0.0;
-      double sum_sq = 0.0;
-      for (data_size_t j = 0; j < cnt_leaf_data; ++j) {
-        const double y = static_cast<double>(label[idx[j]]);
-        sum += y;
-        sum_sq += y * y;
+    double sum = 0.0;
+    double sum_sq = 0.0;
+    for (data_size_t j = 0; j < cnt_leaf_data; ++j) {
+      double y = static_cast<double>(label[idx[j]]);
+      if (class_index >= 0) {
+        y = (static_cast<int>(y) == class_index) ? 1.0 : 0.0;
       }
-      const double n = static_cast<double>(cnt_leaf_data);
-      const double mean = sum / n;
-      const double var = std::max(0.0, sum_sq / n - mean * mean);
-      tree->SetLeafOutput(i, tree->LeafOutput(i) / (1.0 + nu * var));
+      sum += y;
+      sum_sq += y * y;
     }
+    moments[3 * i] = static_cast<double>(cnt_leaf_data);
+    moments[3 * i + 1] = sum;
+    moments[3 * i + 2] = sum_sq;
     OMP_LOOP_EX_END();
   }
   OMP_THROW_EX();
+  // Data- and voting-parallel learners hold only this machine's rows. Sum the
+  // moments across machines so every machine damps each leaf by the same
+  // global variance and the trees stay identical.
+  if (config_->is_data_based_parallel && Network::num_machines() > 1) {
+    moments = Network::GlobalSum(&moments);
+  }
+  for (int i = 0; i < num_leaves; ++i) {
+    const double n = moments[3 * i];
+    if (n > 1.0) {
+      const double mean = moments[3 * i + 1] / n;
+      const double var = std::max(0.0, moments[3 * i + 2] / n - mean * mean);
+      tree->SetLeafOutput(i, tree->LeafOutput(i) / (1.0 + nu * var));
+    }
+  }
 }
 
 void SerialTreeLearner::RefreshFeatureAttention() {

@@ -78,6 +78,8 @@ class SerialTreeLearner: public TreeLearner {
     }
   }
 
+  void SetTreeClassIndex(int class_index) override { tree_class_index_ = class_index; }
+
   Tree* Train(const score_t* gradients, const score_t *hessians, bool is_first_tree) override;
 
   Tree* FitByExistingTree(const Tree* old_tree, const score_t* gradients, const score_t* hessians) const override;
@@ -123,7 +125,9 @@ class SerialTreeLearner: public TreeLearner {
 
   /*!
   * \brief TSQ-07 extension: damp each leaf output by within-leaf label variance,
-  *        scaling by 1 / (1 + leaf_variance_penalty * Var(label)). See config
+  *        scaling by 1 / (1 + leaf_variance_penalty * Var(label)). For multiclass
+  *        trees the label is the 0/1 indicator of the tree's class; data-parallel
+  *        learners sum the per-leaf moments across machines. See config
   *        parameter ``leaf_variance_penalty``.
   */
   void ApplyLeafVariancePenalty(Tree* tree) const;
@@ -213,6 +217,8 @@ class SerialTreeLearner: public TreeLearner {
   std::vector<double> feature_attention_weights_;
   /*! \brief cumulative chosen-split gain per (inner) feature across the boosting run */
   std::vector<double> feature_attention_cum_gain_;
+  /*! \brief class of the tree being grown (multiclass models), -1 for single-output models */
+  int tree_class_index_ = -1;
   /*! \brief pointer to histograms array of parent of current leaves */
   FeatureHistogram* parent_leaf_histogram_array_;
   /*! \brief pointer to histograms array of smaller leaf */

@@ -112,6 +112,7 @@ void GBDT::Init(const Config* config, const Dataset* train_data, const Objective
 
   boosting_on_gpu_ = objective_function_ != nullptr && objective_function_->IsCUDAObjective() &&
                      !data_sample_strategy_->IsHessianChange();  // for sample strategy with Hessian change, fall back to boosting on CPU
+  WarnIfGradientRegularizersSkipped(config_.get());
 
   tree_learner_ = std::unique_ptr<TreeLearner>(TreeLearner::CreateTreeLearner(config_->tree_learner, config_->device_type,
                                                                               config_.get(), boosting_on_gpu_));
@@ -248,6 +249,13 @@ void GBDT::Boosting() {
   }
   if (config_->langevin_noise > 0.0 && !boosting_on_gpu_) {
     ApplyLangevinNoise();
+  }
+}
+
+void GBDT::WarnIfGradientRegularizersSkipped(const Config* config) const {
+  if (boosting_on_gpu_ && (config->gradient_clip_quantile > 0.0 || config->langevin_noise > 0.0)) {
+    Log::Warning("gradient_clip_quantile and langevin_noise are ignored when gradients are computed on the GPU "
+                 "(device_type=cuda with a built-in objective)");
   }
 }
 
@@ -426,18 +434,31 @@ bool GBDT::TrainOneIter(const score_t* gradients, const score_t* hessians) {
     // use customized objective function
     // the check below fails unless objective=custom is provided in the parameters on Booster creation
     CHECK(objective_function_ == nullptr);
-    if (data_sample_strategy_->IsHessianChange()) {
-      // need to copy customized gradients when using GOSS
+    const bool regularize_custom = config_->gradient_clip_quantile > 0.0 || config_->langevin_noise > 0.0;
+    if (data_sample_strategy_->IsHessianChange() || regularize_custom) {
+      // Copy the customized gradients into our own buffers: GOSS rescales
+      // them in place, and gradient clipping / Langevin noise modify them
+      // before the trees are grown.
       int64_t total_size = static_cast<int64_t>(num_data_) * num_tree_per_iteration_;
+      if (gradients_.size() < static_cast<size_t>(total_size)) {
+        gradients_.resize(total_size);
+        hessians_.resize(total_size);
+      }
+      gradients_pointer_ = gradients_.data();
+      hessians_pointer_ = hessians_.data();
       #pragma omp parallel for num_threads(OMP_NUM_THREADS()) schedule(static)
       for (int64_t i = 0; i < total_size; ++i) {
         gradients_[i] = gradients[i];
         hessians_[i] = hessians[i];
       }
-      CHECK_EQ(gradients_pointer_, gradients_.data());
-      CHECK_EQ(hessians_pointer_, hessians_.data());
       gradients = gradients_pointer_;
       hessians = hessians_pointer_;
+      if (config_->gradient_clip_quantile > 0.0) {
+        ApplyGradientClip();
+      }
+      if (config_->langevin_noise > 0.0) {
+        ApplyLangevinNoise();
+      }
     }
   }
 
@@ -470,6 +491,7 @@ bool GBDT::TrainOneIter(const score_t* gradients, const score_t* hessians) {
         hess = hessians_pointer_ + offset;
       }
       bool is_first_tree = models_.size() < static_cast<size_t>(num_tree_per_iteration_);
+      tree_learner_->SetTreeClassIndex(num_tree_per_iteration_ > 1 ? cur_tree_id : -1);
       new_tree.reset(tree_learner_->Train(grad, hess, is_first_tree));
     }
 
@@ -888,6 +910,7 @@ void GBDT::ResetConfig(const Config* config) {
   boosting_on_gpu_ = objective_function_ != nullptr && objective_function_->IsCUDAObjective() &&
                     !data_sample_strategy_->IsHessianChange();  // for sample strategy with Hessian change, fall back to boosting on CPU
   tree_learner_->ResetBoostingOnGPU(boosting_on_gpu_);
+  WarnIfGradientRegularizersSkipped(new_config.get());
 
   if (train_data_ != nullptr) {
     data_sample_strategy_->ResetSampleConfig(new_config.get(), false);

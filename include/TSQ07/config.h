@@ -589,6 +589,8 @@ struct Config {
   // desc = after a tree is grown, each leaf output is scaled by ``1 / (1 + leaf_variance_penalty * Var(label in leaf))``
   // desc = if ``0.0`` (the default), disabled
   // desc = for binary meta-labels this shrinks impure (uncertain) leaves; when training on continuous outcomes it directly penalizes outcome variance, forcing consistent event clusters
+  // desc = for multiclass objectives, each class's trees use the variance of that class's 0/1 indicator, so the result does not depend on how classes are numbered
+  // desc = with the data and voting parallel learners, per-leaf label statistics are summed across machines, so every machine applies the same damping
   // desc = **Note**: applied by CPU tree learners (serial, parallel, GPU); ignored by the experimental CUDA learner
   double leaf_variance_penalty = 0.0;
 
@@ -596,7 +598,7 @@ struct Config {
   // desc = TSQ-07 extension: Langevin-style stochastic gradient noise - standard deviation of zero-mean Gaussian noise added to the gradients each boosting iteration, expressed relative to that iteration's gradient RMS
   // desc = if ``0.0`` (the default), disabled
   // desc = regularizes against memorizing noisy real-world outcome labels; deterministic for a fixed ``seed``
-  // desc = applies to built-in objectives on CPU boosting; custom Python objectives can inject their own noise
+  // desc = applies to built-in and custom objectives; ignored (with a warning) when gradients are computed on the GPU (``device_type=cuda`` with a built-in objective)
   double langevin_noise = 0.0;
 
   // check = >= 0.0
@@ -610,7 +612,7 @@ struct Config {
   // desc = TSQ-07 extension: robust-boosting gradient clipping - each iteration, gradients are clipped to the ``gradient_clip_quantile`` quantile of their absolute values
   // desc = tames the outsized gradients produced by extreme-outcome samples, so single outliers cannot dominate tree construction
   // desc = typical values ``0.95 - 0.995``; ``0.0`` (the default) disables, and values ``>= 1.0`` are treated as disabled
-  // desc = applies to built-in objectives on CPU boosting
+  // desc = applies to built-in and custom objectives; ignored (with a warning) when gradients are computed on the GPU (``device_type=cuda`` with a built-in objective)
   double gradient_clip_quantile = 0.0;
 
   // desc = controls which features can appear in the same branch

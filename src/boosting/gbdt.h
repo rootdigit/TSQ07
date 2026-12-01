@@ -506,6 +506,12 @@ class GBDT : public GBDTBase {
   void ApplyGradientClip();
 
   /*!
+  * \brief Warn when gradient_clip_quantile / langevin_noise are set but cannot
+  *        apply, because gradients are computed on the GPU.
+  */
+  void WarnIfGradientRegularizersSkipped(const Config* config) const;
+
+  /*!
   * \brief updating score after tree was trained
   * \param tree Trained tree of this iteration
   * \param cur_tree_id Current tree for multiclass training

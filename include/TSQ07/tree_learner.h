@@ -57,6 +57,12 @@ class TreeLearner {
   */
   virtual void ResetBoostingOnGPU(const bool /*boosting_on_gpu*/) {}
 
+  /*!
+  * \brief Tell the learner which class the next tree is for
+  * \param class_index Class of the next tree for multiclass models, -1 for single-output models
+  */
+  virtual void SetTreeClassIndex(int /*class_index*/) {}
+
   virtual void SetForcedSplit(const Json* forced_split_json) = 0;
 
   /*!

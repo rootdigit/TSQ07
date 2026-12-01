@@ -143,6 +143,7 @@ class RF : public GBDT {
           hess = tmp_hess_.data();
         }
 
+        tree_learner_->SetTreeClassIndex(num_tree_per_iteration_ > 1 ? cur_tree_id : -1);
         new_tree.reset(tree_learner_->Train(grad, hess, false));
       }
 
