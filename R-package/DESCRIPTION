@@ -6,7 +6,7 @@ Authors@R: c(
     person("Yu", "Shi", email = "yushi2@microsoft.com", role = c("aut")),
     person("Guolin", "Ke", email = "guolin.ke@outlook.com", role = c("aut")),
     person("Damien", "Soukhavong", email = "damien.soukhavong@skema.edu", role = c("aut")),
-    person("James", "Lamb", email="jaylamb20@gmail.com", role = c("aut", "cre")),
+    person("James", "Lamb", email="jaylamb20@gmail.com", role = c("aut")),
     person("Qi", "Meng", role = c("aut")),
     person("Thomas", "Finley", role = c("aut")),
     person("Taifeng", "Wang", role = c("aut")),
@@ -17,7 +17,7 @@ Authors@R: c(
     person("Nikita", "Titov", role = c("aut")),
     person("Yachen", "Yan", role = c("ctb")),
     person("Microsoft Corporation", role = c("cph")),
-    person("Root Digit LLC", role = c("cph")),
+    person("Root Digit LLC", email = "admin@rootdigit.com", role = c("cre", "cph")),
     person("Dropbox, Inc.", role = c("cph")),
     person("Alberto", "Ferreira", role = c("ctb")),
     person("Daniel", "Lemire", role = c("ctb")),
@@ -27,16 +27,14 @@ Authors@R: c(
     person("Michael", "Mayer", role = c("ctb"))
     )
 Description: Tree based algorithms can be improved by introducing boosting frameworks.
-    'TSQ07' is one such framework, based on Ke, Guolin et al. (2017) <https://proceedings.neurips.cc/paper/2017/hash/6449f44a102fde848669bdd9eb6b76fa-Abstract.html>.
+    'TSQ07' is one such framework, derived from 'LightGBM' (Ke, Guolin et al. (2017) <https://proceedings.neurips.cc/paper/2017/hash/6449f44a102fde848669bdd9eb6b76fa-Abstract.html>)
+    and adding regularization for noisy, event-driven time series.
     This package offers an R interface to work with it.
     It is designed to be distributed and efficient with the following advantages:
         1. Faster training speed and higher efficiency.
         2. Lower memory usage.
-        3. Better accuracy.
-        4. Parallel learning supported.
-        5. Capable of handling large-scale data.
-    In recognition of these advantages, 'TSQ07' has been widely-used in many winning solutions of machine learning competitions.
-    Comparison experiments on public datasets suggest that 'TSQ07' can outperform existing boosting frameworks on both efficiency and accuracy, with significantly lower memory consumption. In addition, parallel experiments suggest that in certain circumstances, 'TSQ07' can achieve a linear speed-up in training time by using multiple machines.
+        3. Parallel learning supported.
+        4. Capable of handling large-scale data.
 Encoding: UTF-8
 License: MIT + file LICENSE
 NeedsCompilation: yes
