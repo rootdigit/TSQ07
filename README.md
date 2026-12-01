@@ -51,7 +51,10 @@ cmake --build build --config Release
 
 This produces the `lib_tsq07` shared library and the `tsq07` CLI.
 
-**Python package** — either build through pip (compiles automatically):
+**Python package** — needs Python's `build` package (`pip install build`). The
+script installs `tsq07` without its dependencies, so also run
+`pip install numpy scipy narwhals`. Then either build through pip (compiles
+automatically):
 
 ```sh
 sh ./build-python.sh install        # Linux / macOS / Git Bash on Windows
@@ -70,7 +73,7 @@ DLLs if using MinGW) into `python-package/tsq07/lib/` and put `python-package` o
 **Tests** — after installing the Python package:
 
 ```sh
-python -m pip install pytest
+python -m pip install numpy scipy narwhals pytest
 python -m pytest tests/python_package_test
 ```
 
