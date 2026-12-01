@@ -33,7 +33,7 @@ def ewma_regime_weights(
     power: float = 1.0,
     clip: tuple = (0.2, 3.0),
 ) -> np.ndarray:
-    """Causal volatility-regime weights (Modification 6, GARCH-lite).
+    """Causal volatility-regime weights (GARCH-lite).
 
     A RiskMetrics EWMA variance (an IGARCH(1,1) special case) is computed
     strictly causally; the weight for an event triggered at bar ``t`` uses

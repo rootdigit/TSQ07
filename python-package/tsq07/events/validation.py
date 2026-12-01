@@ -1,5 +1,5 @@
 # coding: utf-8
-"""Purged walk-forward validation and expected-value threshold selection."""
+"""Purged cross-validation (k-fold or walk-forward) and expected-value threshold selection."""
 
 from typing import Iterator, Optional, Tuple
 
@@ -7,24 +7,35 @@ import numpy as np
 
 
 class PurgedTimeSeriesSplit:
-    """K-fold split over EVENTS with purging and embargo.
+    """Split EVENTS into contiguous test blocks, with purging and embargo.
 
-    Events are ordered by trigger bar. Each fold takes one contiguous block
-    as test; training keeps events on both sides EXCEPT any event whose
-    [trigger, exit] window overlaps the test window (purge) or whose window
-    starts inside the embargo zone of ``embargo_bars`` after the test window
-    ends. Because the vertical barrier makes each label span an interval of
-    time, overlap - not just chronological order - defines leakage, and both
-    purging and the embargo are required for honest estimates.
+    Events are ordered by trigger bar and cut into ``n_splits`` contiguous
+    blocks; each block is the test set once. Because the vertical barrier
+    makes each label span an interval of time, overlap - not just
+    chronological order - defines leakage, so both purging and the embargo
+    are required for honest estimates.
+
+    ``walk_forward=False`` (default) is purged k-fold: training keeps events
+    on BOTH sides of the test block, except any event whose [trigger, exit]
+    window overlaps the test window (purge) or that starts inside the
+    ``embargo_bars`` after it (embargo). Training on later events uses the
+    future, so k-fold suits stable relationships and maximizes data use.
+
+    ``walk_forward=True`` trains only on the past: events whose whole window
+    ends before the test block starts. Nothing after the test block is used,
+    so this matches how the model is deployed. The first block has no past
+    and is skipped, so it yields ``n_splits - 1`` splits.
     """
 
-    def __init__(self, n_splits: int = 5, embargo_bars: int = 0):
+    def __init__(self, n_splits: int = 5, embargo_bars: int = 0, walk_forward: bool = False):
         if n_splits < 2:
             raise ValueError("n_splits must be >= 2")
         self.n_splits = n_splits
         self.embargo_bars = int(embargo_bars)
+        self.walk_forward = bool(walk_forward)
 
     def split(self, trigger_idx: np.ndarray, exit_idx: np.ndarray) -> Iterator[Tuple[np.ndarray, np.ndarray]]:
+        """Yield ``(train_ids, test_ids)`` index arrays, test blocks in time order."""
         trigger_idx = np.asarray(trigger_idx, dtype=np.int64)
         exit_idx = np.asarray(exit_idx, dtype=np.int64)
         order = np.argsort(trigger_idx, kind="stable")
@@ -35,19 +46,20 @@ class PurgedTimeSeriesSplit:
             t_start = trigger_idx[test_ids].min()
             t_end = exit_idx[test_ids].max()
             embargo_end = t_end + self.embargo_bars
-            test_set = set(test_ids.tolist())
-            keep = []
-            for i in order:
-                if int(i) in test_set:
-                    continue
-                # purge: any window overlap with the test window
-                if trigger_idx[i] <= t_end and exit_idx[i] >= t_start:
-                    continue
-                # embargo: windows starting right after the test window
-                if t_end < trigger_idx[i] <= embargo_end:
-                    continue
-                keep.append(i)
-            yield np.asarray(keep, dtype=np.int64), np.asarray(test_ids, dtype=np.int64)
+            in_test = np.zeros(len(trigger_idx), dtype=bool)
+            in_test[test_ids] = True
+            trig, ext = trigger_idx[order], exit_idx[order]
+            if self.walk_forward:
+                # past only: the whole [trigger, exit] window ends before the test window
+                keep = ~in_test[order] & (ext < t_start)
+            else:
+                overlaps = (trig <= t_end) & (ext >= t_start)        # purge
+                embargoed = (trig > t_end) & (trig <= embargo_end)   # embargo
+                keep = ~in_test[order] & ~overlaps & ~embargoed
+            train_ids = order[keep]
+            if self.walk_forward and len(train_ids) == 0:
+                continue
+            yield train_ids.astype(np.int64), np.asarray(test_ids, dtype=np.int64)
 
 
 def precision_at(y: np.ndarray, prob: np.ndarray, tau: float) -> float:
@@ -75,10 +87,14 @@ def ev_threshold_curve(
     """Expected value per taken event as a function of the PASS threshold.
 
     Model selection metric for meta-labeling: pick the threshold that
-    maximizes out-of-sample EV per event subject to a minimum event count,
-    NOT accuracy or AUC. Returns the full curve plus the selected
-    ``tau_star`` (falls back to the max-EV threshold ignoring ``min_events``
-    if no threshold qualifies, and 0.5 if the curve is empty).
+    maximizes EV per event subject to a minimum event count, NOT accuracy or
+    AUC. Returns the full curve plus the selected ``tau_star`` (falls back to
+    the max-EV threshold ignoring ``min_events`` if no threshold qualifies,
+    and 0.5 if the curve is empty).
+
+    Choose ``tau_star`` on one set of events and measure EV on another. The
+    curve's maximum on the data that chose it is optimistic, because the
+    threshold was fitted to those outcomes.
     """
     prob = np.asarray(prob, dtype=np.float64)
     realized_r = np.asarray(realized_r, dtype=np.float64)

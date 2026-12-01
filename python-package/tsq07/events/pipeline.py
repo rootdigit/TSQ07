@@ -25,10 +25,11 @@ class MetaLabelConfig:
     leaf_variance_penalty: float = 0.0  # native C++ leaf damping (nu)
     n_splits: int = 4
     embargo_bars: int = 24
+    walk_forward: bool = False          # True: each fold trains on the past only
     min_events: int = 20
     use_regime_weights: bool = True
     num_boost_round: int = 120
-    train_duration_model: bool = False  # Modification 4, two-model form
+    train_duration_model: bool = False  # also fit a model of holding time (bars)
     params: Dict = field(default_factory=lambda: {
         "num_leaves": 15,
         "learning_rate": 0.05,
@@ -45,10 +46,16 @@ class MetaLabelPipeline:
     """Secondary-model filter over a mechanical primary trigger rule.
 
     ``fit`` builds triple-barrier labels for the given triggers, weights
-    events by uniqueness x volatility regime, runs purged walk-forward CV to
-    obtain honest out-of-sample probabilities, selects the PASS threshold by
-    expected value per event, and refits a final model on all events.
-    ``decide`` then maps new feature rows to (probability, PASS/SKIP).
+    events by uniqueness x volatility regime, runs purged cross-validation
+    (k-fold, or walk-forward with ``walk_forward=True``) to obtain honest
+    out-of-sample probabilities, selects the PASS threshold by expected value
+    per event, and refits a final model on all events. ``decide`` then maps
+    new feature rows to (probability, PASS/SKIP).
+
+    ``oos_ev_filtered_`` is measured honestly: each fold's events are judged
+    with a threshold chosen on OTHER folds' predictions (earlier folds only
+    in walk-forward mode), so no fold picks its own threshold. ``tau_`` is
+    then chosen on all out-of-sample predictions, for live use.
     """
 
     def __init__(self, config: Optional[MetaLabelConfig] = None):
@@ -59,6 +66,7 @@ class MetaLabelPipeline:
         self.oos_prob_ = None
         self.oos_ev_all_ = None
         self.oos_ev_filtered_ = None
+        self.oos_tau_by_fold_ = None
         self.labels_ = None
         self._objective = None
 
@@ -100,22 +108,40 @@ class MetaLabelPipeline:
         w = combine_weights(*weights)
 
         params = self._train_params()
-        splitter = PurgedTimeSeriesSplit(n_splits=cfg.n_splits, embargo_bars=cfg.embargo_bars)
+        splitter = PurgedTimeSeriesSplit(n_splits=cfg.n_splits, embargo_bars=cfg.embargo_bars,
+                                         walk_forward=cfg.walk_forward)
         oos_prob = np.full(len(y), np.nan)
-        for train_ids, test_ids in splitter.split(lab["trigger"], lab["exit"]):
+        fold_of = np.full(len(y), -1, dtype=np.int64)
+        for fold, (train_ids, test_ids) in enumerate(splitter.split(lab["trigger"], lab["exit"])):
             if len(train_ids) < 50 or len(test_ids) == 0:
                 continue
             d = Dataset(X[train_ids], label=y[train_ids], weight=w[train_ids])
             booster = train(params, d, num_boost_round=cfg.num_boost_round)
             oos_prob[test_ids] = self._predict_prob(booster, X[test_ids])
+            fold_of[test_ids] = fold
         self.oos_prob_ = oos_prob
 
+        r = lab["realized_r"]
         seen = np.isfinite(oos_prob)
-        curve = ev_threshold_curve(oos_prob[seen], lab["realized_r"][seen], min_events=cfg.min_events)
+        self.oos_ev_all_ = float(r[seen].mean()) if seen.any() else float("nan")
+
+        # honest filtered EV: each fold is judged at a threshold chosen without its own outcomes
+        taken_r = []
+        self.oos_tau_by_fold_ = {}
+        for fold in np.unique(fold_of[seen]):
+            mine = fold_of == fold
+            others = seen & ~mine & ((fold_of < fold) if cfg.walk_forward else True)
+            if not others.any():
+                continue
+            tau_k = ev_threshold_curve(oos_prob[others], r[others], min_events=cfg.min_events)["tau_star"]
+            self.oos_tau_by_fold_[int(fold)] = tau_k
+            taken_r.append(r[mine & (oos_prob >= tau_k)])
+        taken_r = np.concatenate(taken_r) if taken_r else np.empty(0)
+        self.oos_ev_filtered_ = float(taken_r.mean()) if len(taken_r) else float("nan")
+
+        # threshold for live use: chosen on all out-of-sample predictions
+        curve = ev_threshold_curve(oos_prob[seen], r[seen], min_events=cfg.min_events)
         self.tau_ = curve["tau_star"]
-        self.oos_ev_all_ = float(lab["realized_r"][seen].mean()) if seen.any() else float("nan")
-        take = oos_prob[seen] >= self.tau_
-        self.oos_ev_filtered_ = float(lab["realized_r"][seen][take].mean()) if take.any() else float("nan")
 
         d_all = Dataset(X, label=y, weight=w)
         self.booster = train(params, d_all, num_boost_round=cfg.num_boost_round)

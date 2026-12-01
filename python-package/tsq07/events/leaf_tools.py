@@ -1,5 +1,5 @@
 # coding: utf-8
-"""Post-training leaf inspection and reshaping (Modifications 3-audit and 5).
+"""Post-training leaf inspection and reshaping.
 
 These tools use ``Booster.set_leaf_output`` (C API ``TSQ07_BoosterSetLeafValue``)
 to reshape terminal node outputs after training, and ``predict(pred_leaf=True)``
@@ -48,7 +48,7 @@ def leaf_stats(booster, X: np.ndarray, values: np.ndarray) -> Dict[Tuple[int, in
 
 
 def leaf_audit(booster, X: np.ndarray, returns: np.ndarray) -> dict:
-    """Evidence gate for split-time variance penalties (Modification 3).
+    """Evidence gate for split-time variance penalties.
 
     Measures, per leaf, |output| against the variance of realized returns of
     the samples routed there, and reports their correlation. A strongly
@@ -95,7 +95,7 @@ def shrink_leaves_by_variance(booster, X: np.ndarray, values: np.ndarray, kappa:
 
 
 def scale_leaves_by_mean(booster, X: np.ndarray, scale_values: np.ndarray, kappa: float) -> int:
-    """Volatility-scaled leaf outputs (Modification 5).
+    """Volatility-scaled leaf outputs.
 
     Implements ``w_leaf <- w_leaf / (1 + kappa * E[scale_values in leaf])``:
     with ``scale_values = ATR at each event``, leaves populated by events

@@ -9,8 +9,8 @@ Implements the event-decision extensions on top of the TSQ-07 engine:
   bar generator for testing.
 - ``weights``: average-uniqueness (overlapping events), causal EWMA regime
   weights, weight combination.
-- ``validation``: purged walk-forward splits with embargo, expected-value
-  threshold selection.
+- ``validation``: purged k-fold or walk-forward splits with embargo,
+  expected-value threshold selection.
 - ``leaf_tools``: post-training leaf audits, variance shrinkage and
   volatility scaling of leaf outputs (uses ``Booster.set_leaf_output``).
 - ``pipeline``: end-to-end meta-labeling pipeline (trigger -> label ->

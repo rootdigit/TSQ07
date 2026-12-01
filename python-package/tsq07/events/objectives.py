@@ -24,7 +24,7 @@ def sigmoid(x: np.ndarray) -> np.ndarray:
 
 
 class AsymmetricBinaryLoss:
-    """Asymmetrically weighted binary log-loss (Modification 1).
+    """Asymmetrically weighted binary log-loss.
 
     ``L = -[ y*log(p) + alpha*(1-y)*log(1-p) ]`` with ``p = sigmoid(raw)``.
 
@@ -76,7 +76,7 @@ class AsymmetricBinaryLoss:
 
 
 class MeanVarianceSurrogate:
-    """Decomposable risk-adjusted objective (Modification 2).
+    """Decomposable risk-adjusted objective (mean-variance surrogate of Sharpe).
 
     Position size ``pos = sigmoid(raw)`` in (0, 1); per-event PnL
     ``q_i = pos_i * r_i`` where ``r_i`` is the realized event return

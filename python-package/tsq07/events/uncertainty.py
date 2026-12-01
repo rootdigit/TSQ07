@@ -9,9 +9,9 @@ Three tools that turn raw model scores into decision-grade quantities:
 - ``platt_calibrate`` / ``apply_platt``: two-parameter logistic recalibration
   of raw scores into honest probabilities (fit on held-out data only).
 - ``precision_guaranteed_threshold``: the smallest PASS threshold whose
-  precision is guaranteed at a chosen confidence level via the exact
-  binomial (Clopper-Pearson) lower bound - a distribution-free promise,
-  not a point estimate.
+  precision is guaranteed at a chosen confidence level via exact binomial
+  (Clopper-Pearson) lower bounds, corrected for the search over
+  thresholds - a promise, not a point estimate.
 """
 
 from typing import Dict, Optional, Tuple
@@ -112,28 +112,56 @@ def precision_guaranteed_threshold(
     target_precision: float,
     confidence: float = 0.9,
     min_taken: int = 20,
+    *,
+    n_candidates: int = 20,
 ) -> Optional[Dict[str, float]]:
     """Smallest threshold whose PASS precision is guaranteed, not estimated.
 
-    Scans candidate thresholds on a CALIBRATION set (never training data) and
-    returns the lowest ``tau`` whose exact binomial (Clopper-Pearson) lower
-    confidence bound on precision reaches ``target_precision`` with at least
-    ``min_taken`` events above it. Returns ``None`` when no threshold
-    qualifies - which is itself the honest answer.
+    Works on a CALIBRATION set (never training data). Up to ``n_candidates``
+    thresholds are fixed in advance from the scores alone, evenly spaced in
+    the number of events taken, from ``min_taken`` up to all of them. Each
+    gets an exact binomial (Clopper-Pearson) lower bound on its precision at
+    confidence ``1 - (1 - confidence) / n_candidates`` (Bonferroni), and the
+    lowest threshold whose bound reaches ``target_precision`` is returned.
+    Because of the correction, the chance of returning a threshold whose
+    true precision is below the target is at most ``1 - confidence``.
+    Without it, picking the best of many thresholds breaks the promise.
 
-    Result: ``{"tau", "taken", "successes", "precision_lower_bound"}``.
+    The guarantee assumes future events resemble the calibration events
+    (exchangeability); under regime change, recalibrate on recent data.
+
+    Returns ``None`` when no threshold qualifies - which is itself the
+    honest answer. Result: ``{"tau", "taken", "successes",
+    "precision_lower_bound"}``.
     """
     prob = np.asarray(prob, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
+    if not 0.0 < confidence < 1.0:
+        raise ValueError("confidence must be in (0, 1)")
+    if n_candidates < 1:
+        raise ValueError("n_candidates must be >= 1")
+    n_total = len(y)
+    min_taken = max(int(min_taken), 1)
+    if n_total < min_taken:
+        return None
     order = np.argsort(prob, kind="stable")[::-1]
-    y_sorted = y[order]
     p_sorted = prob[order]
-    successes = np.cumsum(y_sorted)
-    taken = np.arange(1, len(y) + 1)
+    successes = np.cumsum(y[order])
+    # A threshold tau takes every event with prob >= tau, so with tied scores
+    # only the last position of each tie group is a usable cut.
+    cuts = np.flatnonzero(np.r_[p_sorted[1:] < p_sorted[:-1], True])
+    cuts = cuts[cuts >= min_taken - 1]
+    if len(cuts) == 0:
+        return None
+    # candidate counts depend only on n_total and min_taken; each is snapped
+    # to the first usable cut at or after it, which depends only on the scores
+    wanted = np.unique(np.round(np.linspace(min_taken, n_total, num=int(n_candidates))).astype(np.int64) - 1)
+    at = np.searchsorted(cuts, wanted)
+    candidates = np.unique(cuts[at[at < len(cuts)]])
+    alpha = (1.0 - confidence) / int(n_candidates)
     best = None
-    alpha = 1.0 - confidence
-    for i in range(min_taken - 1, len(y)):
-        s, n = int(successes[i]), int(taken[i])
+    for i in candidates:
+        s, n = int(successes[i]), int(i + 1)
         # exact one-sided lower bound on the binomial proportion
         lb = 0.0 if s == 0 else float(_beta.ppf(alpha, s, n - s + 1))
         if lb >= target_precision:
