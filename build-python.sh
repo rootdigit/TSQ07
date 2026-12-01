@@ -262,7 +262,7 @@ create_isolated_source_dir() {
         external_libs/eigen/CMakeLists.txt \
         ./tsq07-python/external_libs/eigen/CMakeLists.txt
 
-    modules="Cholesky Core Dense Eigenvalues Geometry Householder Jacobi LU QR SVD"
+    modules="Cholesky Core Dense Eigenvalues Geometry Householder Jacobi LU OrderingMethods QR SparseCore SparseQR SVD ThreadPool"
     for eigen_module in ${modules}; do
         cp \
             "external_libs/eigen/Eigen/${eigen_module}" \

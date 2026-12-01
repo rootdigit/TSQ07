@@ -238,8 +238,12 @@ eigen_modules <- c(
   , "Householder"
   , "Jacobi"
   , "LU"
+  , "OrderingMethods"
   , "QR"
+  , "SparseCore"
+  , "SparseQR"
   , "SVD"
+  , "ThreadPool"
 )
 for (eigen_module in eigen_modules) {
   result <- file.copy(

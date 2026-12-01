@@ -83,7 +83,7 @@ cp \
 EIGEN_R_DIR="${TEMP_R_DIR}/src/include/Eigen"
 mkdir -p "${EIGEN_R_DIR}"
 
-modules="Cholesky Core Dense Eigenvalues Geometry Householder Jacobi LU QR SVD"
+modules="Cholesky Core Dense Eigenvalues Geometry Householder Jacobi LU OrderingMethods QR SparseCore SparseQR SVD ThreadPool"
 for eigen_module in ${modules}; do
     cp "external_libs/eigen/Eigen/${eigen_module}" "${EIGEN_R_DIR}/${eigen_module}"
     if [ "${eigen_module}" != "Dense" ]; then
